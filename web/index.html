@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>live-mocap</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="text.js"></script>
+</head>
+<body>
+<header>
+  <a class="name" href="#tool">live-mocap</a>
+  <nav>
+    <a href="#how" data-t="nav_how"></a>
+    <a href="#numbers" data-t="nav_numbers"></a>
+    <a href="#install" data-t="nav_install"></a>
+    <a href="#limits" data-t="nav_limits"></a>
+  </nav>
+  <button id="language" type="button"></button>
+</header>
+
+<main>
+<section id="tool">
+  <h1 data-t="title"></h1>
+  <div class="bar">
+    <button id="pick-file" type="button" data-t="pick_file"></button>
+    <button id="camera" type="button" data-t="camera"></button>
+    <button id="example" type="button" data-t="example"></button>
+    <input id="file" type="file" accept="video/*,.mkv,.avi" hidden>
+    <p id="status" role="status"></p>
+  </div>
+  <div class="stages">
+    <figure id="drop">
+      <canvas id="picture" tabindex="0"></canvas>
+      <p id="message" role="status" hidden></p>
+      <p id="follow-hint" data-t="follow_hint" hidden></p>
+    </figure>
+    <figure>
+      <canvas id="space" tabindex="0"></canvas>
+      <button id="front" type="button" data-t="front"></button>
+    </figure>
+  </div>
+  <div class="bar" id="transport">
+    <button id="play" type="button"></button>
+    <input id="seek" type="range" min="0" max="1" step="any" value="0">
+    <output id="clock"></output>
+    <button id="analyze" type="button" data-t="analyze" hidden></button>
+    <a id="download" class="button" data-t="download" hidden></a>
+  </div>
+  <div class="data">
+    <dl id="speed">
+      <div><dt data-t="latency"></dt><dd id="latency"></dd></div>
+      <div><dt data-t="model_time"></dt><dd id="model-time"></dd></div>
+      <div><dt data-t="rate"></dt><dd id="rate"></dd></div>
+      <div><dt data-t="feet"></dt><dd id="feet"></dd></div>
+    </dl>
+    <canvas id="face"></canvas>
+    <dl id="face-values"></dl>
+  </div>
+  <p class="local" data-t="local"></p>
+</section>
+
+<section id="how">
+  <h2 data-t="how_title"></h2>
+  <ol class="steps">
+    <li><b data-t="step1"></b><span data-t="step1_text"></span></li>
+    <li><b data-t="step2"></b><span data-t="step2_text"></span></li>
+    <li><b data-t="step3"></b><span data-t="step3_text"></span></li>
+    <li class="pair">
+      <div><b data-t="step4"></b><span data-t="step4_text"></span></div>
+      <div><b data-t="step5"></b><span data-t="step5_text"></span></div>
+    </li>
+    <li><b data-t="step6"></b><span data-t="step6_text"></span></li>
+  </ol>
+  <h3 data-t="same_title"></h3>
+  <p data-t="same_1"></p>
+  <p data-t="same_2"></p>
+  <p data-t="same_3"></p>
+  <h3 data-t="both_title"></h3>
+  <p data-t="both_1"></p>
+  <p data-t="both_2"></p>
+</section>
+
+<section id="numbers">
+  <h2 data-t="numbers_title"></h2>
+  <div class="scroll"><table id="measured"></table></div>
+  <p data-t="numbers_note"></p>
+</section>
+
+<section id="install">
+  <h2 data-t="install_title"></h2>
+  <p data-t="install_1"></p>
+  <h3>Mac</h3>
+  <pre><code>python3.12 mocap/setup_mac.py runtime
+python3.12 demo.py</code></pre>
+  <h3>Windows</h3>
+  <pre><code>py -3.12 mocap\setup_windows.py runtime
+py -3.12 demo.py</code></pre>
+  <p data-t="install_2"></p>
+  <div class="scroll"><table id="downloads"></table></div>
+  <p data-t="install_3"></p>
+</section>
+
+<section id="limits">
+  <h2 data-t="limits_title"></h2>
+  <ul>
+    <li data-t="limit_1"></li>
+    <li data-t="limit_2"></li>
+    <li data-t="limit_3"></li>
+    <li data-t="limit_4"></li>
+    <li data-t="limit_5"></li>
+  </ul>
+  <p data-t="sources"></p>
+  <p data-t="example_source"></p>
+</section>
+</main>
+<script src="draw.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
