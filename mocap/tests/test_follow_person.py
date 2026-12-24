@@ -32,7 +32,8 @@ def _backend():
 
     def fit(bgr, box, camera):
         be.fitted.append(box)
-        return {'mhr_params': np.zeros((1, 4)), 'shape_params': np.zeros((1, 4)), 'cam_trans': np.zeros((1, 3))}
+        middle = (box[:2] + box[2:]) / 2
+        return {'joints_2d': np.tile(middle, (1, 70, 1)), 'mhr_params': np.zeros((1, 4)), 'shape_params': np.zeros((1, 4)), 'cam_trans': np.zeros((1, 3))}
     be._det = types.SimpleNamespace(get_inputs=lambda: [types.SimpleNamespace(name='images')], run=detect)
     be._det_size, be._grid, be._strides = SIZE, np.zeros((8, 2)), np.ones((8, 1))
     be._cv2 = types.SimpleNamespace(resize=lambda img, size, interpolation=None: np.zeros((size[1], size[0]) + img.shape[2:]),
@@ -111,6 +112,13 @@ class FollowPersonTests(unittest.TestCase):
         self.be._det_size = SIZE
         again = self.be.step_frame(self.stream, bgr, include_face=False, dt=1 / 30, region=region)
         np.testing.assert_allclose(again['region'], region, atol=0.01)
+
+    def test_joints_in_the_picture_are_fractions_of_the_whole_picture_whatever_part_was_sent(self):
+        self.show((DANCER, 0.9))
+        x0, y0, x1, y1 = region = (0.0, 0.0, 0.5, 0.75)
+        self.be.scene = [((DANCER[0] * 4 / 3, DANCER[1] * 4 / 3, DANCER[2] * 4 / 3, DANCER[3] * 4 / 3), 0.9)]  # as the detector sees that part
+        answer = self.be.step_frame(self.stream, np.zeros((312, 208, 3), np.uint8), include_face=False, include_2d=True, dt=1 / 30, region=region)
+        np.testing.assert_allclose(answer['joints2d'], np.tile(np.divide(DANCER[:2], SIZE), (70, 1)), atol=0.005)
 
 
 if __name__ == '__main__':

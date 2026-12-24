@@ -189,7 +189,12 @@ class MocapServerTests(unittest.TestCase):
                 self.assertIn('gaze_x', doc['face_semantic'])
                 ws.send('{"face": false}')
                 ws.send(FRAME)
-                self.assertEqual(json.loads(ws.recv(timeout=5))['face_semantic'], {})
+                doc = json.loads(ws.recv(timeout=5))
+                self.assertEqual(doc['face_semantic'], {})
+                self.assertNotIn('joints2d', doc)
+                ws.send('{"face": false, "joints2d": true}')
+                ws.send(FRAME)
+                self.assertEqual(len(json.loads(ws.recv(timeout=5))['joints2d']), 70)
 
 
 class FaceTests(unittest.TestCase):

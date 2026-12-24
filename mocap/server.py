@@ -7,7 +7,7 @@ Origin, or one naming a Host other than loopback to a service listening on loopb
 - POST /v1/analyze (raw video bytes + query params max_seconds, ext)
 - GET /v1/stream (WebSocket): live frames, one at a time. The client sends a frame as a binary message,
   HEAD then the JPEG, and the next once this one is answered; the text message {"face": bool} sets the option of the
-  frames after it. A frame is answered with its pose, or with {"status", "error"}, after which the service closes the
+  frames after it, and with "joints2d": true their answers also say where the joints are in the picture. A frame is answered with its pose, or with {"status", "error"}, after which the service closes the
   stream. Each stream tracks on its own.
 """
 import argparse
@@ -121,14 +121,15 @@ def _decode(jpeg):
 
 
 def _answer_frames(ws, worker, backend):
-    stream, face = backend.new_stream(), True
+    stream, face, flat = backend.new_stream(), True, False
     timeout = ANALYZE_TIMEOUT_S  # of the first frame, which may find the models not loaded: over a minute once on a Mac
     for message in ws:
         try:
             if isinstance(message, str):
-                face = json.loads(message)['face']
-                if not isinstance(face, bool):
-                    raise ValueError('face takes a boolean')
+                options = json.loads(message)
+                face, flat = options['face'], options.get('joints2d', False)
+                if not (isinstance(face, bool) and isinstance(flat, bool)):
+                    raise ValueError('face and joints2d take a boolean')
                 continue
             if len(message) <= HEAD.size:
                 raise ValueError('no image')
@@ -139,7 +140,7 @@ def _answer_frames(ws, worker, backend):
             ws.close(1007, type(exc).__name__)
             return
         status, result = worker.run(lambda: backend.step_frame(
-            stream, _decode(message[HEAD.size:]), include_face=face, dt=min(max(dt, 1.0 / 60.0), 0.25),
+            stream, _decode(message[HEAD.size:]), include_face=face, include_2d=flat, dt=min(max(dt, 1.0 / 60.0), 0.25),
             region=(left, top, right, bottom)), timeout)
         timeout = FRAME_TIMEOUT_S
         ws.send(json.dumps(result if status == 200 else {'status': status, **result}))

@@ -48,11 +48,12 @@ class MockBackend:
     def __init__(self, **options):
         pass
 
-    def step_frame(self, stream, picture, *, include_face, dt, region):
+    def step_frame(self, stream, picture, *, include_face, dt, region, include_2d=False):
         step = stream['step'] = stream['step'] + 1
         return {'ok': True, 'joints3d': _pose(0.25 * step).tolist(), 'foot_contacts': [1.0] * 4,
                 'face_semantic': _face(0.25 * step) if include_face else {}, 'detected_person': True, 'new_person': step == 0,
-                'region': [0.0, 0.0, 1.0, 1.0], 'detected_face': include_face, 'analyze_ms': 0.0}
+                'region': [0.0, 0.0, 1.0, 1.0], 'detected_face': include_face, 'analyze_ms': 0.0,
+                **({'joints2d': (_pose(0.25 * step)[:, :2] * [0.4, -0.5] + [0.5, 0.95]).tolist()} if include_2d else {})}
 
 
 if __name__ == '__main__':

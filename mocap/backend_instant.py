@@ -330,7 +330,7 @@ class InstantHmrBackend:
         return size, np.array([region[0], region[1]] * 2) * size
 
     def _frame_joints(self, bgr, box, pose_filter, t, region=WHOLE, video=WHOLE):
-        """(MHR-70 joints in RH Y-up metres, camera xy) of the person in `box`; `box`, `region` and `video` are in fractions of the
+        """(MHR-70 joints in RH Y-up metres, camera xy, joints in the whole picture) of the person in `box`; `box`, `region` and `video` are in fractions of the
         whole picture, `bgr` is its part `region` and `video` the part that the camera filmed."""
         size, origin = self._scale(bgr, region)
         est = self._fit_body(bgr, box * size - origin, video * size - origin)
@@ -341,7 +341,7 @@ class InstantHmrBackend:
         xyz_rh[:, 1] *= -1.0
         xyz_rh[:, 2] *= -1.0
         cam_xy = np.array([float(est['cam_trans'][0][0]), -float(est['cam_trans'][0][1])], dtype=np.float32)
-        return xyz_rh, cam_xy
+        return xyz_rh, cam_xy, (est['joints_2d'][0] + origin[:2]) / size[:2]
 
     def _find_video(self, before, luma):
         """The box, in fractions, of the largest part that differs between two pictures of one window, and how much each pixel
@@ -386,7 +386,7 @@ class InstantHmrBackend:
                     if not self._find_person(bgr, st, i * dt):
                         st['person'].update(kept)
                 box = st['person'].get('bbox', box)
-                xyz_rh, cam_xy = self._frame_joints(bgr, box, pose_filter, i * dt)
+                xyz_rh, cam_xy, _ = self._frame_joints(bgr, box, pose_filter, i * dt)
                 seq_xyz.append(xyz_rh)
                 cam_trans_xy.append(cam_xy)
 
@@ -447,7 +447,7 @@ class InstantHmrBackend:
                         person.clear()
         st['whole'] = st['t_sim'], luma
 
-    def step_frame(self, st, bgr, *, include_face, dt, region=WHOLE):
+    def step_frame(self, st, bgr, *, include_face, dt, region=WHOLE, include_2d=False):
         """`st` is the stream's new_stream(), `bgr` is the part `region` of the window's whole picture, and the answer's `region` the part to send next."""
         self._ensure_loaded()
         t0 = time.perf_counter()
@@ -478,7 +478,7 @@ class InstantHmrBackend:
             size, origin = self._scale(bgr, region)
             face = self._face_pool.submit(st['face'].step_bgr, bgr, person_bbox=person['bbox'] * size - origin, dt=dt)
 
-        xyz_rh, cam_xy = self._frame_joints(bgr, person['bbox'], person['pose_filter'], t, region, video)
+        xyz_rh, cam_xy, flat = self._frame_joints(bgr, person['bbox'], person['pose_filter'], t, region, video)
         xyz_rh[:, :2] += cam_xy
 
         # Causal hysteresis contact detector
@@ -523,5 +523,6 @@ class InstantHmrBackend:
             'foot_contacts': [cl, cl, cr, cr],
             'face_semantic': semantic or {},
             'detected_face': semantic is not None,
+            **({'joints2d': np.round(flat.astype(float), 4).tolist()} if include_2d else {}),
             'analyze_ms': round((time.perf_counter() - t0) * 1000.0, 2),
         }
