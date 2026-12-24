@@ -1,4 +1,4 @@
-"""mocap/server.py with a made-up body in place of the models; run as a script, for agentd's tests, it takes the same options."""
+"""mocap/server.py with a made-up body in place of the models; run as a script, it takes the same options."""
 import math
 import os
 from pathlib import Path

@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPOSITORY))
 from mocap.setup_common import MIN_DRIVER, check_driver, fail, fetch, fetch_hf, make_venv, run  # noqa: E402
 
 TORCH_INDEX = 'https://download.pytorch.org/whl/cu132'
-PORT = 48840
+PORT = 48942  # where demo.py and tools/stream_video.py look for the service
 INSTANTHMR_CODE = 'https://github.com/Naturalpad-studio/InstantHMR/archive/6b187eada5cf1deac6a2eaa1a85edcad7bfba660.zip'
 INSTANTHMR_MODEL = ('momolesang/InstantHMR', 'fcde80ffe1181c946ef99251484c80083e8faede')
 # Their publishers give no sha256.

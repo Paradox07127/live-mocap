@@ -1,4 +1,5 @@
-'use strict';
+import { Space, begin, boxOf, drawFace, drawPicture, placed } from './draw.js';
+
 const $ = id => document.getElementById(id);
 const LONG_SIDE = 960;  // of the pictures sent, in pixels, as the service itself makes of a video file
 const MAX_BYTES = 256 * 1024 * 1024, EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv', 'avi'], MAX_SECONDS = 60;
@@ -9,6 +10,8 @@ let language = localStorage.getItem('language') ?? (navigator.language.startsWit
 let service = { state: 'checking' };
 let source = null;  // what plays: {kind: 'example' | 'file' | 'camera', stop(), ...}
 let message = null;  // [text key, values], shown over the picture
+let asked = 0;  // counts what the user opened, so that what loads late knows that something else was opened since
+let posed = null;  // what showPose() shows
 const video = Object.assign(document.createElement('video'), { muted: true, playsInline: true });
 const space = new Space($('space'));
 
@@ -24,7 +27,8 @@ function say(key, values) {
 
 // ---- what the page shows
 
-function showPose({ picture, aspect, joints2d, joints3d, face, contacts }) {
+function showPose(pose) {
+  const { picture, aspect, joints2d, joints3d, face, contacts } = posed = pose;
   drawPicture($('picture'), picture, aspect, joints2d);
   if (joints3d) space.show(joints3d);
   drawFace($('face'), face);
@@ -43,6 +47,7 @@ function showSpeed(latency, model) {
 }
 
 function clear() {
+  posed = null;
   begin($('picture'));
   space.clear();
   drawFace($('face'), null);
@@ -141,6 +146,7 @@ class Stream {
   async ask(canvas, dt, part) {
     const jpeg = await encode(canvas);
     await this.opened;
+    if (this.socket.readyState !== WebSocket.OPEN) throw new Error('closed');
     const answer = new Promise((resolve, reject) => { this.done = resolve; this.fail = reject; });
     this.socket.send(new Blob([new Float64Array([dt, ...part]), jpeg]));
     return answer;
@@ -230,10 +236,10 @@ async function follow(self) {
       before = at;
       shown = { picture, aspect: picture.width / picture.height };
       const person = answer.detected_person;
+      if (person && answer.new_person && seen) space.clear();
       showPose({ ...shown, joints2d: answer.joints2d, joints3d: answer.joints3d, face: answer.detected_face ? answer.face_semantic : null, contacts: answer.foot_contacts });
       showSpeed(performance.now() - started, answer.analyze_ms);
       if (person) {
-        if (answer.new_person && seen) space.clear();
         if (!self.analyzed) say(null);
       } else say(seen ? 'lost' : 'nobody');
       seen ||= person;
@@ -241,9 +247,11 @@ async function follow(self) {
     }
   } catch (error) {
     if (source === self) {
+      if (self.kind === 'camera') setSource(null);  // turns the camera off
+      else video.pause();
+      const mine = asked;
       await checkService();
-      say(service.state === 'ready' ? 'stream_failed' : `need_${service.state}`, { reason: error.message, command: COMMAND, log: service.log });
-      video.pause();
+      if (asked === mine) say(service.state === 'ready' ? 'stream_failed' : `need_${service.state}`, { reason: error.message, command: COMMAND, log: service.log });
     }
   } finally {
     clearTimeout(loading);
@@ -254,6 +262,7 @@ async function follow(self) {
 // ---- sources
 
 function setSource(next) {
+  asked++;
   source?.stop();
   source = next;
   say(null);
@@ -265,7 +274,6 @@ function setSource(next) {
 function openFile(file) {
   const extension = file.name.split('.').pop().toLowerCase();
   if (!EXTENSIONS.includes(extension)) return say('wrong_type', { types: EXTENSIONS.join(', ') });
-  if (file.size > MAX_BYTES) return say('too_large');
   const url = URL.createObjectURL(file);
   const self = {
     kind: 'file', file, extension, playable: true,
@@ -294,13 +302,14 @@ function openFile(file) {
 async function openCamera() {
   let camera;
   setSource(null);
+  const mine = asked;
   say('asking_camera');
   try {
     camera = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
   } catch (error) {
-    return say({ NotAllowedError: 'camera_denied', NotFoundError: 'camera_missing', NotReadableError: 'camera_busy' }[error.name] ?? 'camera_failed', { reason: error.message });
+    return asked === mine && say({ NotAllowedError: 'camera_denied', NotFoundError: 'camera_missing', NotReadableError: 'camera_busy' }[error.name] ?? 'camera_failed', { reason: error.message });
   }
-  if (source) return camera.getTracks().forEach(track => track.stop());  // something else was opened meanwhile
+  if (asked !== mine) return camera.getTracks().forEach(track => track.stop());  // something else was opened meanwhile
   const self = {
     kind: 'camera',
     paused: () => false,
@@ -326,7 +335,9 @@ async function openExample() {
     // As a blob: the browser does not seek in a video from a server without range requests, demo.py's among them.
     fetch('example.webm').then(answer => answer.blob()).then(blob => URL.createObjectURL(blob)),
   ]);
-  const [{ fps, aspect, frames }, picture] = await recorded;
+  recorded.catch(() => { recorded = null; });
+  const mine = ++asked, [{ fps, aspect, frames }, picture] = await recorded;
+  if (asked !== mine) return;
   const split = (list, scale, size) => Array.from({ length: list.length / size }, (_, i) => list.slice(i * size, i * size + size).map(v => v / scale));
   const self = {
     kind: 'example',
@@ -366,21 +377,22 @@ async function openExample() {
 
 async function analyze() {
   const self = source, started = performance.now(), seconds = () => ((performance.now() - started) / 1000).toFixed(0);
-  if (!await serviceReady() || source !== self) return;
-  video.pause();
-  self.analyzed = true;
-  let done;
+  if (self.file.size > MAX_BYTES) return say('too_large');
+  let done, timer;
   self.analyzing = new Promise(resolve => { done = resolve; });
   refreshControls();
-  say('analyzing', { seconds: 0 });
-  const timer = setInterval(() => source === self && say('analyzing', { seconds: seconds() }), 1000);
   try {
+    if (!await serviceReady() || source !== self) return;
+    video.pause();
+    self.analyzed = true;
+    say('analyzing', { seconds: 0 });
+    timer = setInterval(() => source === self && say('analyzing', { seconds: seconds() }), 1000);
     const answer = await fetch(`api/analyze?max_seconds=${MAX_SECONDS}&ext=${self.extension}`, { method: 'POST', body: self.file });
     clearInterval(timer);
     if (source !== self) return;
     if (!answer.ok) {
       const reason = (await answer.json()).error;
-      return say({ unreadable_video: 'unreadable', video_too_short: 'too_short', timeout: 'too_slow' }[reason] ?? 'analyze_failed', { reason });
+      return say({ unreadable_video: 'unreadable', video_too_short: 'too_short', no_person: 'nobody_in_video', timeout: 'too_slow' }[reason] ?? 'analyze_failed', { reason });
     }
     if (self.result) URL.revokeObjectURL(self.result);
     self.result = URL.createObjectURL(await answer.blob());
@@ -430,7 +442,7 @@ document.addEventListener('drop', async event => {
   const file = event.dataTransfer.files[0];
   if (file && await serviceReady()) openFile(file);
 });
-addEventListener('resize', () => space.draw());
+addEventListener('resize', () => { if (posed) showPose(posed); else space.draw(); });
 
 setLanguage(language);
 checkService();

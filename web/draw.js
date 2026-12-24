@@ -1,4 +1,5 @@
-'use strict';
+import { Robot } from './robot.js';
+
 // Joints are numbered as InstantHMR's 70 (MHR-70): body 0-20, right hand 21-41, left hand 42-62, each finger from its tip in.
 const WRIST = { left: 62, right: 41 }, HAND = { left: 42, right: 21 };
 const BODY = [
@@ -19,7 +20,7 @@ function colors() {
 }
 
 /** The canvas's context, its pixels matched to the screen's and its units to CSS pixels. */
-function begin(canvas) {
+export function begin(canvas) {
   const ratio = devicePixelRatio, w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
     canvas.width = Math.round(w * ratio);
@@ -42,19 +43,19 @@ function stroke(g, a, b, color, width) {
 }
 
 /** The box [left, top, right, bottom] around joints in the picture, all in fractions of it. */
-function boxOf(joints) {
+export function boxOf(joints) {
   const xs = joints.map(p => p[0]), ys = joints.map(p => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
 /** Where a picture of this width / height lies in the canvas, whole and centred: [x, y, width, height] in CSS pixels. */
-function placed(canvas, aspect) {
+export function placed(canvas, aspect) {
   const w = canvas.clientWidth, h = canvas.clientHeight, width = Math.min(w, h * aspect), height = width / aspect;
   return [(w - width) / 2, (h - height) / 2, width, height];
 }
 
 /** Draws the picture and over it the followed person's joints, if any. */
-function drawPicture(canvas, picture, aspect, joints) {
+export function drawPicture(canvas, picture, aspect, joints) {
   const { g } = begin(canvas), c = colors(), [x, y, w, h] = placed(canvas, aspect);
   g.drawImage(picture, x, y, w, h);
   if (!joints) return;
@@ -78,10 +79,25 @@ function drawPicture(canvas, picture, aspect, joints) {
   }
 }
 
+/** The robot's joints, see robot.js, from the 70. */
+function robotPose(j) {
+  const middle = (a, b, k = .5) => j[a].map((v, i) => v + (j[b][i] - v) * k), from = (a, b) => b.map((v, i) => v - a[i]);
+  const hips = middle(9, 10), hand = side => {
+    const at = HAND[side], wrist = j[WRIST[side]];
+    return { across: from(j[at + 19], j[at + 7]), along: from(wrist, j[at + 11]), fingers: [0, 1, 2, 3, 4].map(digit => [3, 2, 1, 0].map(i => j[at + 4 * digit + i])) };
+  };
+  return {
+    hips, waist: hips.map((v, i) => v + (j[69][i] - v) * .3), neck: j[69], skull: middle(1, 2), gaze: from(middle(3, 4), j[0]), eye: { left: j[1], right: j[2] },
+    shoulder: { left: j[5], right: j[6] }, elbow: { left: j[7], right: j[8] }, wrist: { left: j[WRIST.left], right: j[WRIST.right] },
+    hip: { left: j[9], right: j[10] }, knee: { left: j[11], right: j[12] }, ankle: { left: j[13], right: j[14] },
+    heel: { left: j[17], right: j[20] }, toe: { left: middle(15, 16, .4), right: middle(18, 19, .4) }, hand: { left: hand('left'), right: hand('right') },
+  };
+}
+
 /** The 3D view: joints in metres, y up, z towards the camera that filmed them. Dragging or the arrow keys turn it. */
-class Space {
+export class Space {
   constructor(canvas) {
-    Object.assign(this, { canvas, yaw: .45, pitch: .12, joints: null, floor: null, middle: null });
+    Object.assign(this, { canvas, robot: new Robot(canvas), yaw: .45, pitch: .12, joints: null, floor: null, middle: null });
     let last = null;
     canvas.addEventListener('pointerdown', e => { last = e; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointermove', e => {
@@ -125,43 +141,16 @@ class Space {
   }
 
   draw() {
-    const { g, w, h } = begin(this.canvas), c = colors();
-    const [cy, sy, cp, sp] = [Math.cos(this.yaw), Math.sin(this.yaw), Math.cos(this.pitch), Math.sin(this.pitch)];
-    const rotate = ([x, y, z]) => { const near = -x * sy + z * cy; return [x * cy + z * sy, y * cp - near * sp, y * sp + near * cp]; };
-    const DISTANCE = 5, zoom = Math.min(h / 2.35, w / 2) * DISTANCE, [mx, mz] = this.middle ?? [0, 0], floor = this.floor ?? 0;
-    const project = point => {
-      const [x, y, z] = rotate([point[0] - mx, point[1] - floor - .92, point[2] - mz]), scale = zoom / (DISTANCE - z);
-      return [w / 2 + x * scale, h / 2 - y * scale, scale, z];
-    };
-    for (let i = -3; i <= 3; i++) {
-      const at = i * .5;
-      stroke(g, project([mx + at, floor, mz - 1.5]), project([mx + at, floor, mz + 1.5]), c.line, 1);
-      stroke(g, project([mx - 1.5, floor, mz + at]), project([mx + 1.5, floor, mz + at]), c.line, 1);
-    }
-    if (!this.joints) return;
-    const at = this.joints.map(project);
-    const bones = [...BODY.map(e => [...e, .034]), ...FINGERS.left.map(e => [...e, .011]), ...FINGERS.right.map(e => [...e, .011])];
-    bones.sort((p, q) => at[p[0]][3] + at[p[1]][3] - at[q[0]][3] - at[q[1]][3]);
-    for (const [a, b, side, width] of bones) stroke(g, at[a], at[b], c[side], Math.max(1.2, width * at[a][2]));
-    const [l, r] = [this.joints[3], this.joints[4]], middle = project(l.map((v, i) => (v + r[i]) / 2));  // between the ears
-    g.fillStyle = c.mid;
-    g.beginPath();
-    g.arc(...middle.slice(0, 2), .1 * middle[2], 0, 7);
-    g.fill();
-    stroke(g, middle, at[0], c.mid, .035 * at[0][2]);  // the nose shows which way the head looks
-
-    // Each hand again, large, from the same side.
-    const side = Math.min(118, w * .27), scale = side / .26;
-    for (const [hand, x] of [['right', 0], ['left', w - side]]) {
-      const middle = this.joints[HAND[hand] + 11];  // the middle finger's knuckle
-      const spot = i => { const [px, py] = rotate(this.joints[i].map((v, k) => v - middle[k])); return [x + side / 2 + px * scale, h - side / 2 + -py * scale]; };
-      for (const [a, b] of FINGERS[hand]) stroke(g, spot(a), spot(b), c[hand], 3);
-    }
+    const { canvas, joints } = this, [x, z] = this.middle ?? [0, 0], ground = this.floor ?? 0;
+    this.robot.draw(joints && robotPose(joints), {
+      yaw: this.yaw, pitch: this.pitch, target: [x, ground + .88, z], half: Math.max(1.08, .8 * canvas.clientHeight / canvas.clientWidth), ground, reach: 1.7,
+      hands: Math.min(118, canvas.clientWidth * .27),
+    });
   }
 }
 
 /** A plain face that does what the values say; without them only its outline. */
-function drawFace(canvas, face) {
+export function drawFace(canvas, face) {
   const { g, w } = begin(canvas), c = colors(), r = w / 2 - 3, at = (x, y) => [w / 2 + x * r, w / 2 + y * r];
   g.strokeStyle = face ? c.mid : c.line;
   g.lineWidth = 2.5;

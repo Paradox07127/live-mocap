@@ -26,6 +26,8 @@ runtime/venv/bin/python3 tools/stream_video.py combat.webm --seconds 10 --rounds
 
 An earlier try the same day, with other heavy work on the machine (load average 20 to 30), gave P50 22.7 to 27.8 and P95 up to 57.2 on two other videos. A busy computer is slower.
 
+These times are from before the smoothing of `mocap/smoothing.py`, which adds 0.3 ms per picture.
+
 The setup took 0.9 GB: 408 MB of packages, 120 MB of models, 317 MB that Core ML made of them, 9 MB of InstantHMR’s code.
 
 ## Windows, 2026-12-21, not measured again
@@ -42,6 +44,19 @@ This repository’s version has not been run on Windows.
 ## Staying with the same person, 2026-12-21, not measured again
 
 A 17-second street dance with three onlookers close by, started from 6 different moments: the share of pictures in which the box lay on an onlooker fell from 32% to 13% on average when the overlap and the movement were added to the detector’s score. The video is not ours to pass on, so this cannot be repeated from here.
+
+## Steadiness, 2026-12-24
+
+For every joint, the length of `p[t+1] - 2 p[t] + p[t-1]`, averaged over the video, in millimetres at 25 pictures a second. The last row is the unfiltered motion smoothed with a Gaussian of 50 ms, for what of it is real movement.
+
+| | One person close up: head / wrists | Two jugglers: head / wrists |
+|---|---|---|
+| InstantHMR's own filter | 40.6 / 43.1 | 33.9 / 69.5 |
+| Ours, live | 19.9 / 22.5 | 19.3 / 49.3 |
+| Ours, whole video | 7.4 / 10.0 | 12.1 / 32.2 |
+| The unfiltered motion, smoothed by the Gaussian | 6.8 / 9.0 | 11.7 / 23.7 |
+
+Live, the joints are 30 to 40 ms behind the unfiltered motion (by the best match of the two); the whole video is not behind.
 
 ## What we have not measured
 

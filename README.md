@@ -1,6 +1,6 @@
 # live-mocap
 
-[中文](README.zh.md)
+**English** · [中文](README.zh.md)
 
 [![test](https://github.com/Paradox07127/live-mocap/actions/workflows/test.yml/badge.svg)](https://github.com/Paradox07127/live-mocap/actions/workflows/test.yml)
 [![code: Apache-2.0](https://img.shields.io/badge/code-Apache--2.0-blue)](LICENSE)
@@ -8,7 +8,7 @@
 
 Live motion capture from a video or a camera, on your own Mac or Windows PC: body, fingers and expression of one person, and it stays with that person when others are in view.
 
-![Left, a man rolls a glass ball over his hands, with the skeleton drawn over him down to the fingers. Right, the same skeleton in 3D, slowly turned, with each hand shown larger.](docs/media/hands.gif)
+![Left, a man rolls a glass ball over his hands, with the skeleton drawn over him down to the fingers. Right, a robot in 3D does the same, slowly turned, with each hand shown larger.](docs/media/hands.gif)
 
 *The page at work on a Mac, at the speed of the video. Picture: [Vincent TCHENG CHANG](https://commons.wikimedia.org/wiki/File:Balle_contact_012_-_contact_juggling.webm), CC BY 3.0. The legs are out of the picture, so they are the model’s guess.*
 
@@ -19,9 +19,9 @@ Live motion capture from a video or a camera, on your own Mac or Windows PC: bod
 ## What it does
 
 - Reads 70 points of the body and both hands in 3D, the gaze, blinks, mouth and mood of the face, and which foot is on the ground.
-- Shows them live, over the picture and in 3D, with the time each frame took.
+- Shows them live, drawn over the picture and as a robot that does the same in 3D, with the time each frame took.
 - Follows one person among several. Click somebody else on the page to follow them.
-- Processes a whole video, up to 60 seconds, into a motion file you can download.
+- Processes a whole video, up to 60 seconds and 256 MB, into a motion file you can download.
 - Keeps the video on your computer. Everything listens on `127.0.0.1` only.
 
 The models are not ours. [InstantHMR](https://github.com/Naturalpad-studio/InstantHMR) reads the body, [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) finds people and [MediaPipe](https://github.com/google-ai-edge/mediapipe) reads the face. Ours are the setup for both systems, the live service, the rules that keep it on one person, and the page.
@@ -68,7 +68,7 @@ Programs talk to the service on port 48942 directly. It refuses requests that a 
 
 - `GET /v1/health`
 - `POST /v1/analyze?ext=mp4&max_seconds=15`, with the video as the body, answers with the motion file.
-- `GET /v1/stream` is a WebSocket. Send `{"face": true, "joints2d": true}` once. Then send each picture as one binary message: five little-endian doubles (seconds since the picture before, then the left, top, right and bottom of the part it shows, as fractions) and the JPEG. Send the next when the answer has come.
+- `GET /v1/stream` is a WebSocket. Send `{"face": true, "joints2d": true}` once. Then send each picture as one binary message: five little-endian doubles (seconds since the picture before, then the left, top, right and bottom of the part it shows, as fractions) and the JPEG. Send the next when the answer has come. The part `0, 0, 1, 1` means a picture of a whole screen: the service then looks for a video inside it. For an ordinary picture leave out its last line of pixels and send `0, 0, 1, (height - 1) / height`.
 
 [`tools/stream_video.py`](tools/stream_video.py) is a short client.
 
@@ -80,7 +80,7 @@ flowchart LR
   B --> C["Our rules<br/>settle on one person"]
   C --> D["InstantHMR<br/>body and fingers"]
   C --> E["MediaPipe<br/>expression"]
-  D --> F["Steady it,<br/>find feet on the ground"]
+  D --> F["Take the shaking out,<br/>find feet on the ground"]
   F --> G["Pose"]
   E --> G
   G -. "where the person was" .-> C
@@ -95,6 +95,22 @@ flowchart LR
 - The person already followed may score as low as 0.05, because people who are upside down or blurred do. A new one needs 0.30.
 - When the person is gone, it waits 1 second before it takes somebody else.
 - When the whole picture changes at once, that is a cut, and it chooses again right away.
+
+**Steady.** The model looks at each picture alone, so its answer trembles even when the person stands still. [`mocap/smoothing.py`](mocap/smoothing.py) takes that out:
+
+- A [One Euro filter](https://gery.casiez.net/1euro/) smooths each joint's angle: strongly while it is slow, little while it is fast. The way the body faces is smoothed as one rotation, since its three angles jump together when somebody turns.
+- When the body seems to turn right round between two pictures, the pose before is kept for 0.12 seconds, until it is clear that it did.
+- Legs outside the picture are a guess that changes with every picture. They move only slowly.
+- In a whole video each pose is smoothed from both sides, which adds no delay. Live, movements come 30 to 40 ms later.
+
+Unsteadiness, as the change of the step from one picture to the next, in millimetres. It is never 0, because real movements change speed too:
+
+| | Head | Wrists |
+|---|---|---|
+| One person close up: before / live / whole video | 41 / 20 / 7 | 43 / 23 / 10 |
+| Two jugglers, fast: before / live / whole video | 34 / 19 / 12 | 70 / 49 / 32 |
+
+2026-12-24, the two videos at the top. "Before" is InstantHMR's own filter.
 
 **Two systems.** Both use the same four model files and the same code, run by ONNX Runtime: through Core ML on a Mac, through CUDA on Windows. Core ML compiles the models once, which can take over a minute, so the setup does that. On Windows, the graphics card’s commands for one frame are recorded once and replayed.
 
@@ -114,7 +130,7 @@ Conditions, raw output and older figures are in [docs/measurements.md](docs/meas
 
 | | Mac | Windows |
 |---|---|---|
-| Computer | Apple silicon | NVIDIA card, driver 580 or newer |
+| Computer | Apple silicon, macOS 15 or newer | NVIDIA card, driver 580 or newer |
 | Python | 3.12 | 3.12 |
 | Disk after the setup | 0.9 GB, measured 2026-12-24 | about 4.5 GB, measured 2026-12-21, not again since |
 
@@ -132,6 +148,8 @@ Conditions, raw output and older figures are in [docs/measurements.md](docs/meas
 
 - It follows one person at a time.
 - It can still lose the person. In the second video above, the camera swings fast after 10 seconds, that counts as a cut, and at 12.9 seconds it changes to the other player.
+- It does not read how near the person is: walking towards the camera or away from it does not show in the 3D motion.
+- In dark or blurred pictures it still shakes now and then, and can take a front for a back.
 - What is hidden or out of the picture is the model’s guess. Fingers are approximate, and a small face gives no expression.
 - The motion file has no expression in it, and animation programs do not open it directly.
 - Processing a whole video picks the person itself; your click has no effect on it.

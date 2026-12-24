@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""External video motion-capture HTTP service for Agentic Complex.
+"""The motion-capture service: HTTP and WebSocket on this computer.
 
 Endpoints (all require Authorization: Bearer <token> when started with --token-file; without it none is checked; a request with
 Origin, or one naming a Host other than loopback to a service listening on loopback, gets 403):
@@ -41,7 +41,7 @@ MAX_BODY = 256 * 1024 * 1024
 MAX_FRAME = 4 * 1024 * 1024
 HEAD = struct.Struct('<5d')  # before a live frame's JPEG: dt, then left, top, right and bottom of the part it shows, in fractions
 CAPACITY = 2  # 1 running + 1 waiting
-# Below agentd's LIVE_TIMEOUT and ANALYZE_TIMEOUT (agent/agentd/mocap/service.py), so agentd receives the 504.
+# Below ANALYZE_TIMEOUT_S of demo.py, so that the page receives the 504.
 FRAME_TIMEOUT_S = 8.0
 ANALYZE_TIMEOUT_S = 110.0
 ALLOWED_EXTS = {'.mp4', '.mov', '.webm', '.mkv', '.avi'}
@@ -279,7 +279,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--token-file', type=Path)
     p.add_argument('--host', default='127.0.0.1')
-    p.add_argument('--port', type=int, default=48840)
+    p.add_argument('--port', type=int, default=48942)
     p.add_argument('--device', choices=('auto', 'coreml', 'cuda', 'cpu'), default='auto')
     p.add_argument('--weights-dir', type=Path, default=Path('.'))
     p.add_argument('--instanthmr-dir', type=Path)
@@ -294,7 +294,7 @@ def main(argv=None):
             return 2
 
     backend = InstantHmrBackend(weights_dir=args.weights_dir, instanthmr_dir=args.instanthmr_dir, device=args.device)
-    # Windows refuses to delete a copy the backend still has open: agentd empties the service's temporary folder at its next start.
+    # Windows refuses to delete a copy the backend still has open: it is left in the system's temporary folder.
     uploads = tempfile.TemporaryDirectory(prefix='mocap-', ignore_cleanup_errors=True)
     if args.parent_pid is not None:
         threading.Thread(target=exit_with, args=(args.parent_pid, uploads), daemon=True).start()
