@@ -153,7 +153,6 @@ const TABLES = {
       ['找人<br><code>yolox_tiny.onnx</code>', '20.2 MB', '<a href="https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0">GitHub</a>', 'Apache-2.0'],
       ['读表情<br><code>face_landmarker.task</code>', '3.8 MB', '<a href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker">Google</a>', 'Apache-2.0'],
       ['Python 依赖和 InstantHMR 的代码', 'Mac 全部装好约 0.9 GB，Windows 约 4.5 GB', 'PyPI、PyTorch、GitHub', '见 <code>THIRD_PARTY.md</code>'],
-      ['免安装的发布包', '–', '还没有', '–'],
     ],
     en: [
       ['What', 'Size', 'From', 'Licence'],
@@ -163,7 +162,6 @@ const TABLES = {
       ['Finds people<br><code>yolox_tiny.onnx</code>', '20.2 MB', '<a href="https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0">GitHub</a>', 'Apache-2.0'],
       ['Reads the face<br><code>face_landmarker.task</code>', '3.8 MB', '<a href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker">Google</a>', 'Apache-2.0'],
       ['Python packages and InstantHMR’s code', 'about 0.9 GB in all on a Mac, 4.5 GB on Windows', 'PyPI, PyTorch, GitHub', 'see <code>THIRD_PARTY.md</code>'],
-      ['A package that needs no setup', '–', 'none yet', '–'],
     ],
   },
 };

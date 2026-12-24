@@ -142,7 +142,6 @@ Conditions, raw output and older figures are in [docs/measurements.md](docs/meas
 | `yolox_tiny.onnx` | 20.2 MB | [GitHub](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) | Apache-2.0 |
 | `face_landmarker.task` | 3.8 MB | [Google](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) | Apache-2.0 |
 | Python packages | the rest | PyPI; PyTorch on Windows | [THIRD_PARTY.md](THIRD_PARTY.md) |
-| a package that needs no setup | – | none yet | – |
 
 ## Limits
 
