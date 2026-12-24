@@ -1,0 +1,259 @@
+"""Unit tests for the mocap HTTP service (mocap/server.py)."""
+import contextlib
+import gc
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import time
+import types
+import unittest
+from unittest import mock
+import urllib.error
+import urllib.request
+import weakref
+from http.server import ThreadingHTTPServer
+
+import numpy as np
+from websockets.exceptions import InvalidStatus
+from websockets.sync.client import connect
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'mocap/tests'))
+
+from mocap import server  # noqa: E402
+from mocap.face_mapper import HeadRoiFaceTracker  # noqa: E402
+from mock_service import MockBackend  # noqa: E402
+
+FRAME = struct.pack('<5d', 0.04, 0, 0, 1, 1) + b'\xff\xd8\xff\xe0fake-jpeg'
+
+
+class MocapServerTests(unittest.TestCase):
+    def setUp(self):
+        self.token = 'test-mocap-token'
+        self.enterContext(mock.patch.object(server, 'InstantHmrBackend', MockBackend))
+        self.enterContext(mock.patch.object(server, '_decode', bytes))
+        self.srv = ThreadingHTTPServer(('127.0.0.1', 0), server.make_handler(MockBackend(), self.token))
+        self.port = self.srv.server_address[1]
+        self.thread = threading.Thread(target=self.srv.serve_forever, kwargs={'poll_interval': 0.02}, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def _req(self, method, path, body=None, headers=None, token=None):
+        hdrs = dict(headers or {})
+        tok = self.token if token is None else token
+        if tok:
+            hdrs['Authorization'] = f'Bearer {tok}'
+        req = urllib.request.Request(f'http://127.0.0.1:{self.port}{path}', data=body, headers=hdrs, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, dict(resp.headers), resp.read()
+        except urllib.error.HTTPError as err:
+            return err.code, dict(err.headers), err.read()
+
+    def _serve_main(self, *argv, then=lambda: None):
+        """Runs main, calling then while it serves on self.port."""
+        def serve(srv):
+            threading.Thread(target=ThreadingHTTPServer.serve_forever, args=(srv, 0.02), daemon=True).start()
+            port, self.port = self.port, srv.server_address[1]
+            try:
+                then()
+            finally:
+                self.port = port
+                srv.shutdown()
+
+        class Started(server.Server):
+            def __init__(srv, address, handler):
+                super().__init__(('127.0.0.1', 0), handler)
+
+            serve_forever = serve
+        with mock.patch.object(server, 'Server', Started), mock.patch('builtins.print'):
+            self.assertEqual(server.main(['--port', '0', *argv]), 0)
+
+    def test_service_started_with_a_token_file_checks_authorization(self):
+        def requests():
+            self.assertEqual(self._req('GET', '/v1/health', token='')[0], 401)
+            self.assertEqual(self._req('GET', '/v1/health', token='wrong')[0], 401)
+            self.assertEqual(self._req('GET', '/v1/health')[0], 200)
+        with tempfile.TemporaryDirectory() as tmp:
+            token_file = Path(tmp) / 'token'
+            token_file.write_text(self.token + '\n', encoding='utf-8')
+            self._serve_main('--token-file', str(token_file), then=requests)
+
+    def test_a_stop_signal_removes_the_upload_being_analyzed(self):
+        servers, seen, done = [], [], threading.Event()
+        self.addCleanup(done.set)
+
+        class Started(server.Server):
+            def __init__(srv, address, handler):
+                super().__init__(('127.0.0.1', 0), handler)
+                servers.append(srv)
+
+        def analyze(backend, video_path, **kwargs):
+            seen.append(Path(video_path))
+            signal.raise_signal(signal.SIGTERM)
+            done.wait(10)
+            raise ValueError('stopped')
+
+        def post():
+            while not servers:
+                time.sleep(0.01)
+            self.port = servers[0].server_address[1]
+            self._req('POST', '/v1/analyze?ext=.mp4', body=b'fake-mp4-payload', token='')
+        client, gave_up = threading.Thread(target=post, daemon=True), []
+
+        def stop():  # a service that ignores the signal, so the test fails instead of hanging
+            gave_up.append(True)
+            servers[0].shutdown()
+        give_up = threading.Timer(5, stop)
+        previous = signal.signal(signal.SIGTERM, lambda signum, frame: None)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(tempfile, 'tempdir', tmp), \
+                mock.patch.object(server, 'Server', Started), mock.patch.object(MockBackend, 'analyze', analyze), \
+                mock.patch('builtins.print'):
+            client.start()
+            give_up.start()
+            self.assertEqual(server.main(['--port', '0']), 0)
+            give_up.cancel()
+            self.assertEqual(gave_up, [])
+            self.assertEqual(len(seen), 1)
+            self.assertEqual(seen[0].parent.parent, Path(tmp))
+            self.assertEqual(os.listdir(tmp), [])
+            done.set()
+            client.join(10)
+
+    def test_a_request_from_a_web_page_is_refused(self):
+        page = {'Origin': 'https://example.com'}
+        self.assertEqual(self._req('GET', '/v1/health', headers=page)[0], 403)
+        self.assertEqual(self._req('POST', '/v1/analyze', body=b'video', headers=page)[0], 403)
+        self.assertEqual(self._refused(origin='https://example.com'), 403)
+        self.assertEqual(self._req('GET', '/v1/health', headers={'Origin': 'null'})[0], 403)
+        for host in ('example.com', f'rebound.example:{self.port}', '192.168.1.2'):
+            with self.subTest(host=host):
+                self.assertEqual(self._req('GET', '/v1/health', headers={'Host': host})[0], 403)
+                self.assertEqual(self._req('POST', '/v1/analyze', body=b'video', headers={'Host': host})[0], 403)
+        for host in (f'127.0.0.1:{self.port}', f'localhost:{self.port}', f'[::1]:{self.port}', '127.0.0.1'):
+            with self.subTest(host=host):
+                self.assertEqual(self._req('GET', '/v1/health', headers={'Host': host})[0], 200)
+        self.assertEqual(self._req('POST', '/v1/analyze', body=b'video')[0], 200)
+        with self._stream() as ws:
+            ws.send(FRAME)
+            self.assertTrue(json.loads(ws.recv(timeout=5))['ok'])
+
+    def test_a_refused_request_closes_the_connection_so_its_body_is_never_read_as_a_request(self):
+        inner = f'GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {self.token}\r\n\r\n'.encode()
+        refused = {
+            403: 'POST /v1/analyze HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://example.com\r\n',
+            401: 'POST /v1/analyze HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer wrong\r\n',
+            404: f'POST /v1/other HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {self.token}\r\n',
+        }
+        for status, head in refused.items():
+            with self.subTest(status=status), socket.create_connection(('127.0.0.1', self.port), timeout=2) as sock:
+                sock.sendall(f'{head}Content-Length: {len(inner)}\r\n\r\n'.encode() + inner)
+                answer = b''
+                with contextlib.suppress(TimeoutError):  # a connection left open never ends the read
+                    while chunk := sock.recv(65536):
+                        answer += chunk
+                self.assertTrue(answer.startswith(f'HTTP/1.1 {status} '.encode()), answer)
+                self.assertIn(b'Connection: close', answer)
+                self.assertEqual(answer.count(b'HTTP/1.1 '), 1, answer)
+
+    def _stream(self, token=None, **kwargs):
+        return connect(f'ws://127.0.0.1:{self.port}/v1/stream', compression=None, proxy=None, close_timeout=2,
+                       additional_headers={'Authorization': f'Bearer {self.token if token is None else token}'}, **kwargs)
+
+    def _refused(self, **kwargs):
+        with self.assertRaises(InvalidStatus) as refused:
+            self._stream(**kwargs)
+        return refused.exception.response.status_code
+
+    def test_a_stream_checks_the_token_before_it_opens(self):
+        self.assertEqual(self._refused(token='wrong'), 401)
+
+    def test_each_stream_starts_over_and_answers_with_the_options_last_sent(self):
+        for _ in range(2):
+            with self._stream() as ws:
+                ws.send(FRAME)
+                doc = json.loads(ws.recv(timeout=5))
+                self.assertEqual((doc['ok'], doc['new_person'], len(doc['joints3d'])), (True, True, 70))
+                self.assertIn('gaze_x', doc['face_semantic'])
+                ws.send('{"face": false}')
+                ws.send(FRAME)
+                self.assertEqual(json.loads(ws.recv(timeout=5))['face_semantic'], {})
+
+
+class FaceTests(unittest.TestCase):
+    def test_a_picture_without_a_face_gives_no_face_and_the_next_one_starts_from_none(self):
+        tracker = HeadRoiFaceTracker(Path('no-such-file'))
+        tracker.landmarker = object()
+        blink = types.SimpleNamespace(category_name='eyeBlinkLeft', score=1.0)
+        seen = types.SimpleNamespace(face_blendshapes=[[blink]])
+        with mock.patch.object(tracker, '_detect', side_effect=[seen, types.SimpleNamespace(face_blendshapes=[]), None, seen]):
+            first, *lost, again = [tracker.step_bgr(None) for _ in range(4)]
+        self.assertGreater(first['blink_l'], 0.5)
+        self.assertEqual((lost, again), ([None, None], first))
+
+
+class WorkerTests(unittest.TestCase):
+    def test_a_failed_job_lets_go_of_the_video_it_was_given(self):
+        class Video:
+            pass
+
+        def attempt():
+            video = Video()
+            seen = weakref.ref(video)
+
+            def run(held=video):
+                raise ValueError('bad_video')
+            self.assertEqual(worker.run(run, 5), (400, {'error': 'bad_video'}))
+            return seen
+        worker = server.Worker()
+        seen = attempt()
+        gc.collect()
+        self.assertIsNone(seen())
+
+
+class DecodeVideoTests(unittest.TestCase):
+    @staticmethod
+    def _decode(src_fps, count):
+        """The source frame index each decoded frame shows, for a clip of `count` frames at `src_fps`."""
+        from mocap import backend_instant
+        cap = mock.Mock()
+        cap.isOpened.return_value = True
+        cap.get.return_value = src_fps
+        cap.read.side_effect = [(True, np.full((4, 4, 3), i, np.uint8)) for i in range(count)] + [(False, None)]
+        cv2 = types.SimpleNamespace(VideoCapture=mock.Mock(return_value=cap), CAP_PROP_FPS=5)
+        with mock.patch.dict(sys.modules, {'cv2': cv2}):
+            return [int(bgr[0, 0, 0]) for bgr in backend_instant._decode_video_frames('clip.mp4', 15.0)]
+
+    def test_a_slower_source_is_resampled_to_the_target_fps(self):
+        shown = self._decode(24.0, 48)
+        self.assertEqual(len(shown) / 30, 2.0)
+        self.assertEqual((shown[0], shown[-1]), (0, 47))
+
+
+class NoWeightsTests(unittest.TestCase):
+    def test_a_service_without_weights_reports_them_missing(self):
+        with tempfile.TemporaryDirectory() as empty:
+            backend = server.InstantHmrBackend(weights_dir=Path(empty))
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), server.make_handler(backend, None))
+        self.addCleanup(srv.server_close)
+        threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.02}, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        with urllib.request.urlopen(f'http://127.0.0.1:{srv.server_address[1]}/v1/health', timeout=10) as resp:
+            doc = json.load(resp)
+        self.assertEqual((doc['ok'], doc['reason']), (False, 'weights_missing'))
+
+
+if __name__ == '__main__':
+    unittest.main()

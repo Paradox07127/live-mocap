@@ -1,0 +1,4 @@
+# Made by the setup scripts: Python packages, InstantHMR's code and the models.
+/runtime/
+__pycache__/
+.DS_Store

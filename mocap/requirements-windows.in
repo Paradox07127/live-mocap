@@ -1,0 +1,6 @@
+# What setup_windows.py installs on a Windows PC with an NVIDIA GPU: requirements-instant-windows.in and torch from the
+# PyTorch index, whose CUDA 13 libraries onnxruntime-gpu loads.
+# lock: uv pip compile --generate-hashes --python-platform x86_64-pc-windows-msvc --python-version 3.12 --torch-backend cu132 requirements-windows.in -o requirements-windows.lock
+
+-r requirements-instant-windows.in
+torch==2.15.0

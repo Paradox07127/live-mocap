@@ -1,0 +1,163 @@
+"""Head-ROI cropper, MediaPipe FaceLandmarker tracker, and Real-to-Anime facial mapper."""
+import math
+import sys
+
+import numpy as np
+
+
+def look_direction(blendshapes):
+    """(x, y) of the gaze in [-1, 1]: x to the person's own right, y up."""
+    look_right = 0.5 * (blendshapes.get('eyeLookOutRight', 0.0) + blendshapes.get('eyeLookInLeft', 0.0))
+    look_left = 0.5 * (blendshapes.get('eyeLookInRight', 0.0) + blendshapes.get('eyeLookOutLeft', 0.0))
+    look_up = 0.5 * (blendshapes.get('eyeLookUpLeft', 0.0) + blendshapes.get('eyeLookUpRight', 0.0))
+    look_down = 0.5 * (blendshapes.get('eyeLookDownLeft', 0.0) + blendshapes.get('eyeLookDownRight', 0.0))
+    return float(np.clip(look_right - look_left, -1.0, 1.0)), float(np.clip(look_up - look_down, -1.0, 1.0))
+
+
+class RealToAnimeFacialMapper:
+    """Convert raw ARKit blendshapes + gaze into smooth semantic anime channels."""
+
+    def __init__(self):
+        self.prev_gaze = np.zeros(2, dtype=float)
+        self.prev_semantic = {}
+
+    def step(self, bs, gaze_xy, dt):
+        """Return the semantic dict."""
+        alpha = 1.0 - math.exp(-max(dt, 1e-3) * 45.0)
+
+        gaze_vec = np.array(gaze_xy, dtype=float)
+        if np.linalg.norm(gaze_vec - self.prev_gaze) < 0.06:
+            gaze_vec = self.prev_gaze
+        else:
+            self.prev_gaze = self.prev_gaze + (gaze_vec - self.prev_gaze) * min(1.0, alpha * 1.2)
+            gaze_vec = self.prev_gaze
+        gx, gy = map(float, gaze_vec)
+
+        blink_l = float(np.clip((bs.get('eyeBlinkLeft', 0.0) - 0.15) / 0.65, 0.0, 1.0))
+        blink_r = float(np.clip((bs.get('eyeBlinkRight', 0.0) - 0.15) / 0.65, 0.0, 1.0))
+
+        jaw = float(np.clip((bs.get('jawOpen', 0.0) - 0.06) / 0.55, 0.0, 1.0))
+        smile = 0.5 * (bs.get('mouthSmileLeft', 0.0) + bs.get('mouthSmileRight', 0.0))
+        pucker = bs.get('mouthPucker', 0.0)
+        funnel = bs.get('mouthFunnel', 0.0)
+        stretch = 0.5 * (bs.get('mouthStretchLeft', 0.0) + bs.get('mouthStretchRight', 0.0))
+
+        vowel_scores = {
+            'a': jaw * max(0.0, 1.0 - 0.6 * pucker - 0.5 * funnel),
+            'o': max(funnel, jaw * pucker),
+            'u': pucker * max(0.0, 1.0 - jaw),
+            'i': smile * (1.0 - 0.7 * jaw) + 0.5 * stretch,
+            'e': 0.6 * jaw * smile + 0.4 * stretch,
+        }
+        total_v = sum(vowel_scores.values())
+        if total_v > 1.0:
+            vowel_scores = {k: v / total_v for k, v in vowel_scores.items()}
+
+        squint = 0.5 * (bs.get('eyeSquintLeft', 0.0) + bs.get('eyeSquintRight', 0.0))
+        wide = 0.5 * (bs.get('eyeWideLeft', 0.0) + bs.get('eyeWideRight', 0.0))
+        brow_up = max(bs.get('browInnerUp', 0.0), 0.5 * (bs.get('browOuterUpLeft', 0.0) + bs.get('browOuterUpRight', 0.0)))
+        brow_down = 0.5 * (bs.get('browDownLeft', 0.0) + bs.get('browDownRight', 0.0))
+        frown = 0.5 * (bs.get('mouthFrownLeft', 0.0) + bs.get('mouthFrownRight', 0.0))
+
+        happy_w = float(np.clip(0.75 * smile + 0.35 * squint - 0.3 * brow_down, 0.0, 1.0))
+        surprised_w = float(np.clip(0.65 * wide + 0.45 * brow_up - 0.3 * brow_down, 0.0, 1.0))
+        angry_w = float(np.clip(0.75 * brow_down - 0.3 * smile, 0.0, 1.0))
+        sad_w = float(np.clip(0.55 * bs.get('browInnerUp', 0.0) + 0.45 * frown - 0.4 * smile, 0.0, 1.0))
+
+        semantic = {
+            'gaze_x': gx, 'gaze_y': gy,
+            'blink_l': blink_l, 'blink_r': blink_r,
+            **{f'vowel_{k}': float(np.clip(v, 0.0, 1.0)) for k, v in vowel_scores.items()},
+            'happy': happy_w, 'surprised': surprised_w, 'angry': angry_w, 'sad': sad_w,
+        }
+        return self._smooth_semantic(semantic, alpha)
+
+    def _smooth_semantic(self, target, alpha):
+        smoothed = {}
+        for k, v in target.items():
+            prev = self.prev_semantic.get(k, 0.0)
+            smoothed[k] = round(prev * (1.0 - alpha) + v * alpha, 4)
+        self.prev_semantic = smoothed
+        return smoothed
+
+
+class HeadRoiFaceTracker:
+    """Crop head ROI from person bbox and run MediaPipe FaceLandmarker if available."""
+
+    def __init__(self, face_task_path):
+        self.landmarker = None
+        self.mp = None
+        self.cv2 = None
+        self.mapper = RealToAnimeFacialMapper()
+        self.last_box = None
+        self._task = face_task_path if face_task_path.is_file() else None
+
+    def _load(self):
+        task, self._task = self._task, None
+        try:
+            import cv2
+            import mediapipe as mp
+            from mediapipe.tasks import python as mp_python
+            from mediapipe.tasks.python import vision as mp_vision
+            opts = mp_vision.FaceLandmarkerOptions(
+                base_options=mp_python.BaseOptions(model_asset_path=str(task)),
+                output_face_blendshapes=True,
+                output_facial_transformation_matrixes=False,
+                num_faces=1,
+            )
+            self.landmarker = mp_vision.FaceLandmarker.create_from_options(opts)
+        except Exception as exc:
+            print(f'mocap: no face tracking: {exc}', file=sys.stderr, flush=True)
+            return
+        self.mp = mp
+        self.cv2 = cv2
+
+    @property
+    def ready(self):
+        return self.landmarker is not None or self._task is not None
+
+    def reset(self):
+        self.last_box = None
+        self.mapper = RealToAnimeFacialMapper()
+
+    def step_bgr(self, bgr, person_bbox=None, dt=1.0 / 30.0):
+        """The semantic dict of one BGR frame, None without a face in it."""
+        if self._task is not None:
+            self._load()
+        res = self._detect(bgr, person_bbox) if self.landmarker is not None else None
+        if res is None or not res.face_blendshapes:
+            self.mapper = RealToAnimeFacialMapper()
+            return None
+        bs = {b.category_name: b.score for b in res.face_blendshapes[0]}
+        return self.mapper.step(bs, look_direction(bs), dt)
+
+    def _detect(self, bgr, person_bbox):
+        """FaceLandmarker result on the head ROI of person_bbox (the last ROI without one, the whole frame before any)."""
+        rgb = bgr[..., ::-1]
+        h, w = rgb.shape[:2]
+        if person_bbox is not None:
+            x0, y0, x1, y1 = [float(v) for v in person_bbox]
+            bw, bh = max(8.0, x1 - x0), max(8.0, y1 - y0)
+            side = max(bw * 0.65, bh * 0.36) * 1.25
+            cx, cy = 0.5 * (x0 + x1), y0 + bh * 0.16
+            hx0 = max(0, int(round(cx - side * 0.5)))
+            hy0 = max(0, int(round(cy - side * 0.5)))
+            hx1 = min(w, int(round(cx + side * 0.5)))
+            hy1 = min(h, int(round(cy + side * 0.5)))
+            if hx1 > hx0 + 8 and hy1 > hy0 + 8:
+                self.last_box = (hx0, hy0, hx1, hy1)
+
+        if self.last_box is None:
+            roi = np.ascontiguousarray(rgb)
+        else:
+            x0, y0, x1, y1 = self.last_box
+            roi = np.ascontiguousarray(rgb[y0:y1, x0:x1])
+
+        rh, rw = roi.shape[:2]
+        if max(rh, rw) < 256:
+            s = 256.0 / max(1, max(rh, rw))
+            roi = np.ascontiguousarray(
+                self.cv2.resize(roi, (max(1, round(rw * s)), max(1, round(rh * s))), interpolation=self.cv2.INTER_CUBIC)
+            )
+
+        return self.landmarker.detect(self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=roi))
