@@ -16,7 +16,7 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY))
-from motion.setup_windows import MIN_DRIVER, check_driver, fail, fetch, fetch_hf, make_venv, run  # noqa: E402
+from mocap.setup_common import MIN_DRIVER, check_driver, fail, fetch, fetch_hf, make_venv, run  # noqa: E402
 
 TORCH_INDEX = 'https://download.pytorch.org/whl/cu132'
 PORT = 48840
