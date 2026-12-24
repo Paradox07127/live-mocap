@@ -46,8 +46,8 @@ const TEXT = {
   state_not_installed: { zh: '动捕程序还没装好', en: 'Motion capture is not installed' },
   state_failed: { zh: '动捕程序没有在运行', en: 'Motion capture is not running' },
   state_offline: { zh: '连不上动捕程序', en: 'Motion capture cannot be reached' },
-  example_checking: { zh: '示例：录好的骨架', en: 'Example: a recorded skeleton' },
-  example_ready: { zh: '现在是录好的示例。可以选视频或打开摄像头了', en: 'This is a recorded example. You can choose a video or use the camera' },
+  example_checking: { zh: '现在放的是录好的示例', en: 'This is a recorded example' },
+  example_ready: { zh: '现在放的是录好的示例，可以选视频或打开摄像头了', en: 'This is a recorded example. You can choose a video or use the camera' },
   example_starting: { zh: '现在是录好的示例，动捕程序正在启动', en: 'This is a recorded example; motion capture is starting' },
   example_not_installed: { zh: '现在是录好的示例，动捕程序还没装好', en: 'This is a recorded example; motion capture is not installed' },
   example_failed: { zh: '现在是录好的示例，动捕程序没有在运行', en: 'This is a recorded example; motion capture is not running' },
@@ -104,7 +104,7 @@ const TEXT = {
   both_2: { zh: '每个平台有一个安装脚本，依赖的版本和校验值都固定。Core ML 第一次要花一分钟左右编译模型，脚本在安装时就做掉，不留到第一次使用。Windows 上每一帧的显卡指令只录一次，之后重放。', en: 'Each has its setup script, with every package pinned by version and checksum. Core ML takes about a minute to compile the models the first time, so the setup does that. On Windows the graphics card’s commands for a frame are recorded once and replayed.' },
 
   numbers_title: { zh: '实测速度', en: 'Measured speed' },
-  numbers_note: { zh: 'P50 是一半的帧都不超过的时间，P95 是 95% 的帧都不超过的时间。条件和原始输出在 <code>docs/measurements.md</code>，用 <code>tools/stream_video.py</code> 可以自己测。', en: 'Half of the frames took no longer than P50, 95% no longer than P95. Conditions and raw output are in <code>docs/measurements.md</code>; <code>tools/stream_video.py</code> measures your own computer.' },
+  numbers_note: { zh: '这是每帧从发出画面到拿到姿态的时间，各测三轮，页面取画面和绘制另算。P50 是一半的帧都不超过的时间，P95 是 95% 的帧都不超过的时间。条件和原始输出在 <code>docs/measurements.md</code>，用 <code>tools/stream_video.py</code> 可以自己测。', en: 'Per frame, from sending the picture to having the pose, over three rounds; the page’s own work comes on top. Half of the frames took no longer than P50, 95% no longer than P95. Conditions and raw output are in <code>docs/measurements.md</code>; <code>tools/stream_video.py</code> measures your own computer.' },
 
   install_title: { zh: '下载和安装', en: 'Download and install' },
   install_1: { zh: '要有 Python 3.12，再加上一台 Apple 芯片的 Mac，或者带 NVIDIA 显卡的 Windows 电脑（驱动 580 或更新）。下载本仓库，在它的文件夹里运行两条命令：第一条安装，会先列出要下载什么并问你同不同意；第二条打开这个页面。', en: 'You need Python 3.12 and a Mac with Apple silicon, or a Windows PC with an NVIDIA card (driver 580 or newer). Download this repository and run two commands in its folder. The first installs; it lists what it downloads and asks first. The second opens this page.' },
@@ -112,7 +112,7 @@ const TEXT = {
   install_3: { zh: '想删掉时，删除项目里的 <code>runtime</code> 文件夹就行。', en: 'To remove everything, delete the <code>runtime</code> folder in the project.' },
 
   limits_title: { zh: '限制和来源', en: 'Limits and sources' },
-  limit_1: { zh: '一次只跟一个人。', en: 'It follows one person at a time.' },
+  limit_1: { zh: '一次只跟一个人。镜头甩得很快时仍然可能跟错。', en: 'It follows one person at a time, and can still change to somebody else when the camera swings fast.' },
   limit_2: { zh: '身体模型的权重只许非商业使用。', en: 'The body model’s weights are for non-commercial use only.' },
   limit_3: { zh: '整段处理一次最多 60 秒、256 MB。动作文件里有 70 个点的 3D 位置和脚踩地的信息，没有表情，也不是能直接拖进动画软件的格式。', en: 'A whole video is processed up to 60 seconds and 256 MB. The motion file holds 70 points in 3D and foot contacts, not the expression, and animation programs do not open it directly.' },
   limit_4: { zh: '身体被挡住或出了画面的部分是模型猜的。手指只是大概，脸太小时读不到表情。', en: 'What is hidden or out of the picture is the model’s guess. Fingers are approximate, and a small face gives no expression.' },
@@ -122,8 +122,8 @@ const TEXT = {
     en: 'The models that read the body, find people and read the face are not ours: <a href="https://github.com/Naturalpad-studio/InstantHMR">InstantHMR</a>, <a href="https://github.com/Megvii-BaseDetection/YOLOX">YOLOX</a> and <a href="https://github.com/google-ai-edge/mediapipe">MediaPipe</a>. Ours are the setup, the live service, staying with one person, and this page. This project is not affiliated with them. <code>THIRD_PARTY.md</code> has the version and licence of each.',
   },
   example_source: {
-    zh: '示例是用本项目从一段 CC0 视频里读出的骨架，不含画面：<a href="https://commons.wikimedia.org/wiki/File:Juggling_with_swing_poi.webm">Juggling with swing poi</a>，作者 Visualfracto。那段视频很暗，看不清脸，所以示例没有表情。',
-    en: 'The example is a skeleton this project read from a CC0 video, without its picture: <a href="https://commons.wikimedia.org/wiki/File:Juggling_with_swing_poi.webm">Juggling with swing poi</a> by Visualfracto. That video is too dark to see the face, so the example has no expression.',
+    zh: '示例画面剪自 <a href="https://commons.wikimedia.org/wiki/File:Balle_contact_012_-_contact_juggling.webm">Balle contact 012</a>，作者 Vincent TCHENG CHANG，许可 <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>；骨架和表情是本项目读出来的。画面里没有腿，所以腿是猜的。',
+    en: 'The example’s picture is cut from <a href="https://commons.wikimedia.org/wiki/File:Balle_contact_012_-_contact_juggling.webm">Balle contact 012</a> by Vincent TCHENG CHANG, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>; the skeleton and the expression are what this project read. The legs are not in the picture, so they are a guess.',
   },
 };
 
@@ -132,15 +132,21 @@ const TABLES = {
   measured: {
     zh: [
       ['电脑', '画面', 'P50', 'P95', '日期'],
+      ['Mac，M5 Max', '一个人，近景，480p', '20.9–23.7 ms', '22.6–26.2 ms', '2026-12-24'],
+      ['Mac，M5 Max', '两个选手和观众，720p', '19.3–19.8 ms', '20.8–23.4 ms', '2026-12-24'],
+      ['Windows，RTX 3070', '长边最多 640 像素', '14.8–15.1 ms', '没有记录', '2026-12-21，没有重测'],
     ],
     en: [
       ['Computer', 'Video', 'P50', 'P95', 'Date'],
+      ['Mac, M5 Max', 'one person close up, 480p', '20.9–23.7 ms', '22.6–26.2 ms', '2026-12-24'],
+      ['Mac, M5 Max', 'two players and a crowd, 720p', '19.3–19.8 ms', '20.8–23.4 ms', '2026-12-24'],
+      ['Windows, RTX 3070', 'at most 640 pixels wide or high', '14.8–15.1 ms', 'not written down', '2026-12-21, not measured again'],
     ],
   },
   downloads: {
     zh: [
       ['内容', '大小', '从哪里下', '许可'],
-      ['程序', '不到 1 MB', '本仓库', 'Apache-2.0'],
+      ['程序和说明', '约 12 MB', '本仓库', 'Apache-2.0'],
       ['认身体和手指<br><code>instanthmr-medium-fit1.onnx</code>', '83.2 MB', '<a href="https://huggingface.co/momolesang/InstantHMR">Hugging Face</a>', 'SAM License，只许非商业使用'],
       ['算出关节位置<br><code>mhr-body.onnx</code>', '12.7 MB', '<a href="https://huggingface.co/momolesang/InstantHMR">Hugging Face</a>', 'SAM License'],
       ['找人<br><code>yolox_tiny.onnx</code>', '20.2 MB', '<a href="https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0">GitHub</a>', 'Apache-2.0'],
@@ -150,7 +156,7 @@ const TABLES = {
     ],
     en: [
       ['What', 'Size', 'From', 'Licence'],
-      ['The program', 'under 1 MB', 'this repository', 'Apache-2.0'],
+      ['The program and its documentation', 'about 12 MB', 'this repository', 'Apache-2.0'],
       ['Reads body and fingers<br><code>instanthmr-medium-fit1.onnx</code>', '83.2 MB', '<a href="https://huggingface.co/momolesang/InstantHMR">Hugging Face</a>', 'SAM License, non-commercial use only'],
       ['Works out where the joints are<br><code>mhr-body.onnx</code>', '12.7 MB', '<a href="https://huggingface.co/momolesang/InstantHMR">Hugging Face</a>', 'SAM License'],
       ['Finds people<br><code>yolox_tiny.onnx</code>', '20.2 MB', '<a href="https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0">GitHub</a>', 'Apache-2.0'],

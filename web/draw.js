@@ -53,21 +53,16 @@ function placed(canvas, aspect) {
   return [(w - width) / 2, (h - height) / 2, width, height];
 }
 
-/** Draws the picture (null for none) and over it the followed person's joints (null for none). */
+/** Draws the picture and over it the followed person's joints, if any. */
 function drawPicture(canvas, picture, aspect, joints) {
   const { g } = begin(canvas), c = colors(), [x, y, w, h] = placed(canvas, aspect);
-  if (picture) g.drawImage(picture, x, y, w, h);
-  else {
-    g.strokeStyle = c.line;
-    g.strokeRect(x + .5, y + .5, w - 1, h - 1);
-  }
+  g.drawImage(picture, x, y, w, h);
   if (!joints) return;
   const at = joints.map(p => [x + p[0] * w, y + p[1] * h]);
   const [left, top, right, bottom] = boxOf(at), size = Math.max(right - left, bottom - top), pad = size * .06;
   const thick = Math.max(2, size / 75), edges = [...BODY.map(e => [...e, thick]), ...FINGERS.left.map(e => [...e, thick / 2.4]), ...FINGERS.right.map(e => [...e, thick / 2.4])];
-  if (picture) for (const [a, b, , width] of edges) stroke(g, at[a], at[b], 'rgb(255 255 255 / .85)', width + 2.5);
-  for (const [a, b, side, width] of edges) stroke(g, at[a], at[b], picture && side === 'mid' ? '#10131a' : c[side], width);
-  if (!picture) return;
+  for (const [a, b, , width] of edges) stroke(g, at[a], at[b], 'rgb(255 255 255 / .85)', width + 2.5);
+  for (const [a, b, side, width] of edges) stroke(g, at[a], at[b], side === 'mid' ? '#10131a' : c[side], width);
   // Corners around the one who is followed.
   const x0 = left - pad, y0 = top - pad, x1 = right + pad, y1 = bottom + pad, arm = Math.min(24, size / 6);
   for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) {

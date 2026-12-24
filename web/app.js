@@ -24,7 +24,7 @@ function say(key, values) {
 
 // ---- what the page shows
 
-function showPose({ picture = null, aspect, joints2d, joints3d, face, contacts }) {
+function showPose({ picture, aspect, joints2d, joints3d, face, contacts }) {
   drawPicture($('picture'), picture, aspect, joints2d);
   if (joints3d) space.show(joints3d);
   drawFace($('face'), face);
@@ -139,6 +139,14 @@ class Stream {
   }
 }
 
+/** Calls show(now, frame) at the video's next new picture, once it can be drawn: after a seek the browser announces it earlier. */
+function atNextPicture(show) {
+  video.requestVideoFrameCallback((now, frame) => {
+    if (video.readyState >= 2) show(now, frame);
+    else video.addEventListener('canplay', () => show(now, frame), { once: true });
+  });
+}
+
 /** The video's present picture, all but its last row of pixels: the service takes a whole picture for a window with a video
     somewhere in it, looks for the part that moves and then turns to whoever moves most, whomever the user chose. */
 function grab() {
@@ -174,7 +182,7 @@ async function follow(self) {
       const at = await new Promise(resolve => {
         self.wake = () => resolve(null);
         if (self.click) resolve(null);
-        else video.requestVideoFrameCallback((now, frame) => resolve(self.kind === 'file' ? frame.mediaTime : now / 1000));
+        else atNextPicture((now, frame) => resolve(self.kind === 'file' ? frame.mediaTime : now / 1000));
       });
       if (source !== self) break;
       if (self.analyzing) { await self.analyzing; continue; }
@@ -301,42 +309,47 @@ async function openCamera() {
 
 let recorded = null;
 async function openExample() {
-  const { fps, aspect, frames } = recorded ??= await (await fetch('example.json')).json();
-  const thirds = (list, scale, size) => Array.from({ length: list.length / size }, (_, i) => list.slice(i * size, i * size + size).map(v => v / scale));
-  let at = 0, last = null, playing = true;
-  const length = frames.length / fps;
+  recorded ??= Promise.all([
+    fetch('example.json').then(answer => answer.json()),
+    // As a blob: the browser does not seek in a video from a server without range requests, demo.py's among them.
+    fetch('example.webm').then(answer => answer.blob()).then(blob => URL.createObjectURL(blob)),
+  ]);
+  const [{ fps, aspect, frames }, picture] = await recorded;
+  const split = (list, scale, size) => Array.from({ length: list.length / size }, (_, i) => list.slice(i * size, i * size + size).map(v => v / scale));
   const self = {
     kind: 'example',
-    paused: () => !playing,
-    toggle() { playing = !playing; last = null; refreshControls(); },
-    seek(to) { at = to * length; space.clear(); show(); },
-    start() { requestAnimationFrame(tick); },
-    stop() {},
+    paused: () => video.paused,
+    start() {
+      video.srcObject = null;
+      video.src = picture;
+      video.loop = true;
+      video.onplay = video.onpause = refreshControls;
+      video.play().catch(() => {});  // a browser that starts nothing by itself leaves the button to the user
+      atNextPicture(show);
+    },
+    stop() {
+      video.onplay = video.onpause = null;
+      video.loop = false;
+      video.pause();
+    },
   };
-  function show() {
-    const [body, flat, face, contacts, latency, model] = frames[Math.min(frames.length - 1, Math.floor(at * fps))];
+  let before = 0;
+  function show(now, { mediaTime }) {
+    if (source !== self) return;
+    atNextPicture(show);
+    if (mediaTime < before) space.clear();
+    before = mediaTime;
+    const [body, flat, face, contacts, latency, model] = frames[Math.min(frames.length - 1, Math.round(mediaTime * fps))];
     showPose({
-      aspect, joints3d: thirds(body, 1000, 3), joints2d: thirds(flat, 1000, 2),
+      picture: video, aspect, joints3d: split(body, 1000, 3), joints2d: split(flat, 1000, 2),
       face: face && Object.fromEntries(['gaze_x', 'gaze_y', ...FACE].map((name, i) => [name, face[i] / 100])), contacts,
     });
     $('latency').textContent = `${latency} ms`;
     $('model-time').textContent = `${model} ms`;
     $('rate').textContent = t('per_second', { n: fps });
-    showClock(at, length);
-  }
-  function tick(now) {
-    if (source !== self) return;
-    if (playing) {
-      const before = Math.floor(at * fps);
-      at += last === null ? 0 : (now - last) / 1000;
-      last = now;
-      if (at >= length) { at = 0; space.clear(); }
-      if (Math.floor(at * fps) !== before || at === 0) show();
-    }
-    requestAnimationFrame(tick);
+    showClock(mediaTime, frames.length / fps);
   }
   setSource(self);
-  show();
 }
 
 async function analyze() {
@@ -381,16 +394,14 @@ $('example').onclick = openExample;
 $('front').onclick = () => space.front();
 $('analyze').onclick = analyze;
 $('play').onclick = () => {
-  if (source.kind === 'example') return source.toggle();
   if (source.analyzed) { source.analyzed = false; say(null); }
   if (video.paused) video.play(); else video.pause();
 };
 $('seek').oninput = ({ target }) => {
-  if (source.kind === 'example') source.seek(Number(target.value));
-  else video.currentTime = Number(target.value) * video.duration;
+  video.currentTime = Number(target.value) * video.duration;
 };
 $('picture').onclick = event => {
-  if (!source?.wake || source.analyzing) return;
+  if (!source?.wake || source.analyzing) return;  // only a live stream can change whom it follows
   const box = $('picture').getBoundingClientRect(), [x, y, w, h] = placed($('picture'), video.videoWidth / (video.videoHeight - 1));
   const click = { x: (event.clientX - box.left - x) / w, y: (event.clientY - box.top - y) / h };
   if (click.x < 0 || click.x > 1 || click.y < 0 || click.y > 1) return;
@@ -407,7 +418,7 @@ document.addEventListener('drop', async event => {
   const file = event.dataTransfer.files[0];
   if (file && await serviceReady()) openFile(file);
 });
-addEventListener('resize', () => { if (source?.kind === 'example') source.seek(Number($('seek').value)); else space.draw(); });
+addEventListener('resize', () => space.draw());
 
 setLanguage(language);
 checkService();
