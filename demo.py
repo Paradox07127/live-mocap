@@ -68,7 +68,9 @@ class Service:
         if health is not None:
             return {'state': 'ready' if health.get('ok') else 'not_installed', **health}
         if self.process is not None:
-            if self.process.poll() is None:
+            try:
+                self.process.wait(1)  # one that is ending has closed its port a moment before
+            except subprocess.TimeoutExpired:
                 return {'state': 'starting'}
             return {'state': 'failed', 'log': ''.join(self.log)}
         return {'state': 'failed', 'log': ''} if self.installed else {'state': 'not_installed'}

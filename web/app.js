@@ -110,6 +110,18 @@ async function serviceReady() {
   return false;
 }
 
+const encoder = new Worker('encode.js'), waiting = [];  // for their JPEGs, which come in the order they were asked for
+encoder.onmessage = ({ data }) => waiting.shift()(data);
+
+/** The canvas as a JPEG. */
+async function encode(canvas) {
+  const picture = await createImageBitmap(canvas);
+  return new Promise(resolve => {
+    waiting.push(resolve);
+    encoder.postMessage(picture, [picture]);
+  });
+}
+
 /** One WebSocket to the service, which follows one person: a picture in, a pose back. */
 class Stream {
   constructor() {
@@ -127,7 +139,7 @@ class Stream {
 
   /** canvas: the part [left, top, right, bottom] of the whole picture; dt: seconds since the picture before. */
   async ask(canvas, dt, part) {
-    const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .85));
+    const jpeg = await encode(canvas);
     await this.opened;
     const answer = new Promise((resolve, reject) => { this.done = resolve; this.fail = reject; });
     this.socket.send(new Blob([new Float64Array([dt, ...part]), jpeg]));
@@ -151,7 +163,7 @@ function atNextPicture(show) {
     somewhere in it, looks for the part that moves and then turns to whoever moves most, whomever the user chose. */
 function grab() {
   const w = video.videoWidth, h = video.videoHeight - 1, scale = Math.min(1, LONG_SIDE / Math.max(w, h));
-  const picture = Object.assign(document.createElement('canvas'), { width: Math.round(w * scale), height: Math.round(h * scale) });
+  const picture = new OffscreenCanvas(Math.round(w * scale), Math.round(h * scale));
   picture.getContext('2d').drawImage(video, 0, 0, w, h, 0, 0, picture.width, picture.height);
   return { picture, part: [0, 0, 1, h / (h + 1)] };
 }
@@ -161,7 +173,7 @@ async function takePerson(picture, x, y) {
   for (const size of [.5, .85, .3, .16]) {  // of the picture's height: how far away the person is, is not known
     const high = size, wide = Math.min(1, size * .75 * picture.height / picture.width);
     const left = Math.min(1 - wide, Math.max(0, x - wide / 2)), top = Math.min(1 - high, Math.max(0, y - high / 2));
-    const cut = Object.assign(document.createElement('canvas'), { width: Math.round(wide * picture.width), height: Math.round(high * picture.height) });
+    const cut = new OffscreenCanvas(Math.round(wide * picture.width), Math.round(high * picture.height));
     cut.getContext('2d').drawImage(picture, -left * picture.width, -top * picture.height);
     const stream = new Stream();
     const answer = await stream.ask(cut, 1 / 30, [left, top, left + wide, top + high]);
